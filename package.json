@@ -1,0 +1,32 @@
+{
+  "name": "lodestar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A real-time WebGL journey through the Gulf of Mexico: one light field that becomes a nebula, a star, sunlight on the sea, the real night sky and a map of Florida, rendered live as you scroll.",
+  "license": "MIT",
+  "homepage": "https://compassloft.com/lodestar",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/koiomega/lodestar.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@types/three": "0.180.0",
+    "@vitejs/plugin-react": "^6.0.2",
+    "typescript": "~5.9.3",
+    "vite": "^8.0.13"
+  }
+}

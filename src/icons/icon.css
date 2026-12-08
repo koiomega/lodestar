@@ -1,0 +1,13 @@
+/* Generated from glyphs.mjs (GLYPH_CSS). Keep the two in step. */
+.cl-icon{display:inline-block;width:1em;height:1em;flex:none;vertical-align:-.14em;overflow:visible;stroke-width:var(--cl-icon-stroke,1.6);transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .3s}
+.cl-icon .cl-icon-fill{fill:currentColor;stroke:none}
+.cl-icon-bar{transform-box:fill-box;transform-origin:center;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+:where(a,button,summary,label):is(:hover,:focus-visible) .cl-icon--arrow-up-right{transform:translate(.12em,-.12em)}
+:where(a,button,summary,label):is(:hover,:focus-visible) .cl-icon--arrow-right{transform:translateX(.16em)}
+:where(a,button,summary,label):is(:hover,:focus-visible) .cl-icon--arrow-left{transform:translateX(-.16em)}
+:where(a,button,summary,label):is(:hover,:focus-visible) .cl-icon--arrow-down,:where(a,button):is(:hover,:focus-visible) .cl-icon--arrow-down-right{transform:translateY(.14em)}
+:where(a,button,summary,label):is(:hover,:focus-visible) .cl-icon--arrow-up{transform:translateY(-.14em)}
+:where(a,button,summary):active .cl-icon{transform:scale(.88);transition-duration:.12s}
+details[open]>summary .cl-icon--plus{transform:rotate(135deg)}
+details[open]>summary .cl-icon--chevron-down{transform:rotate(180deg)}
+@media (prefers-reduced-motion:reduce){.cl-icon,.cl-icon-bar{transition:none}}
