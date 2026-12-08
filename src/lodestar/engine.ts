@@ -469,6 +469,9 @@ function whalePath(s: number, out: THREE.Vector3) {
   );
 }
 const BAIT_BALL = new THREE.Vector3(-31, -9, 54.5);
+// When the sea's light gathers into the whale, and when it leaves it.
+const WHALE_FORM: [number, number][] = [[at(3, 0.28), 0], [at(3, 0.6), 1]];
+const WHALE_LEAVE: [number, number][] = [[at(3, 0.8), 0], [at(3, 0.97), 1]];
 
 // ------------------------------------------------------------------ palette
 const hex = (h: string) => new THREE.Color(h);
@@ -544,14 +547,14 @@ export async function createLodestar(canvas: HTMLCanvasElement, options: { reduc
   // Start-up work is split into steps with a breath between them, so the page
   // stays responsive (scrolling, tapping) while the light field is built.
   const breathe = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-  const depths = createDepths({ tier, motion, time, random, floorGrid: radialGrid(tier === 'mobile' ? 84 : 110, tier === 'mobile' ? 96 : 128, 420) });
+  // A quarter of the light field dives and becomes the whale.
+  const depths = createDepths({ tier, motion, time, random, whaleCount: config.particles / 4, floorGrid: radialGrid(tier === 'mobile' ? 84 : 110, tier === 'mobile' ? 96 : 128, 420) });
   await breathe();
   const water = depths.water;
   const defines = { SHAFT_STEPS: tier === 'mobile' ? 10 : 16 };
   scene.add(depths.group);
-  // Beneath the surface the whale and the school are drawn before the sand and
-  // the surface they cover, so the GPU can skip shading what lies behind them.
-  depths.whale.renderOrder = -2;
+  // Beneath the surface the school is drawn before the sand and the surface it
+  // covers, so the GPU can skip shading what lies behind it.
   depths.school.renderOrder = -2;
 
   // Sky dome. Drawn after the opaque world so covered pixels never shade it.
@@ -804,6 +807,7 @@ export async function createLodestar(canvas: HTMLCanvasElement, options: { reduc
     linkMaterial.uniforms.uPixelRatio.value = dpr;
 
     depths.snowUniforms.uPixelRatio.value = dpr;
+    depths.whaleUniforms.uPixelRatio.value = dpr;
     lens.uniforms.uResolution.value = [width * dpr, height * dpr];
   };
   const applyLevel = () => {
@@ -811,6 +815,11 @@ export async function createLodestar(canvas: HTMLCanvasElement, options: { reduc
     drawn = Math.max(1024, Math.floor(count * q.particles));
     field.setDrawRange(0, drawn);
     particleUniforms.uGain.value = Math.min(1.5, Math.max(0.3, 81920 / drawn));
+    // Each of the whale's points covers its share of the skin, so more points
+    // only make it finer.
+    const whaleDrawn = Math.max(2048, Math.floor(depths.whaleCount * q.particles));
+    depths.whale.geometry.setDrawRange(0, whaleDrawn);
+    depths.whaleUniforms.uDot.value = 1.55 * Math.sqrt(depths.whale.geometry.userData.area / whaleDrawn);
     depths.school.geometry.instanceCount = Math.max(60, Math.floor(depths.fishCount * q.fish));
     water.uShaftSteps.value = Math.max(4, Math.round(shaftSteps * q.shafts));
     applyResolution();
@@ -973,7 +982,13 @@ export async function createLodestar(canvas: HTMLCanvasElement, options: { reduc
       basis.makeBasis(whaleDir, up, side);
       depths.whale.position.copy(whalePos);
       depths.whale.quaternion.setFromRotationMatrix(basis);
-      depths.whale.visible = s > -0.15 && s < 1.15;
+      // The light gathers into the whale as it swims into view, and rises
+      // back to the surface ahead of the ascent.
+      const form = track(WHALE_FORM, p), leave = track(WHALE_LEAVE, p);
+      depths.whaleUniforms.uProj.value = height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      depths.whaleUniforms.uForm.value = form;
+      depths.whaleUniforms.uLeave.value = leave;
+      depths.whale.visible = form > 0.001 && leave < 0.999;
       // At rest it cruises as large whales do: a few strong strokes, then a
       // long glide with the flukes nearly still. Chasing the scroll, it beats
       // on through the glide, deeper and quicker the harder it works.

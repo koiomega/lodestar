@@ -121,7 +121,8 @@ void main(){
 
 // ------------------------------------------------------------------ whale
 // A Rice's whale: a sleek grey rorqual, about 12.5 m, with a hooked dorsal fin,
-// broad flukes, pale throat pleats and countershading.
+// slender pointed flippers, broad flukes, pale throat pleats and countershading.
+// The body is modelled as a mesh, then drawn as points of light sampled over it.
 const WHALE_LENGTH = 12.5;
 // Stations from the tail (0) to the snout (1): half width, top height, bottom height, centre height.
 const STATIONS: [number, number, number, number, number][] = [
@@ -311,25 +312,145 @@ export function whaleGeometry() {
   return geometry;
 }
 
+// The whale in points of the light field, sampled over its skin. Each point
+// keeps its place on the body (and the body's normal there), a tone for the
+// skin (slate back, pale belly, pleats, gape, eye, the ridges of the head)
+// and three seeds. More points land on the fins than their area would give,
+// since they carry the silhouette.
+const smooth = (e0: number, e1: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+// How pale the skin is at a point: 0 black, 1 white.
+function skinTone(part: number, u: number, c: number, s: number) {
+  // Dorsal fin slate; flippers and flukes slate above and paler beneath.
+  if (part > 1.5 && part < 2.5) return 0.15;
+  if (part > 0.5) return c < 0 ? (part > 2.5 ? 0.5 : 0.58) : 0.17;
+  const phi = Math.abs(Math.atan2(s, c)); // 0 along the back, pi along the belly
+  // Countershading: a soft, wavering line that climbs onto the head.
+  const wave = 0.5 * Math.sin(u * 57 + phi * 2.3) + 0.5 * Math.sin(u * 23 - phi * 5.1 + 1.3);
+  const line = -0.22 + 0.09 * wave + 0.18 * smooth(0.7, 0.92, u);
+  const pale = smooth(line + 0.09, line - 0.09, c);
+  let tone = 0.15 + 0.5 * pale;
+  tone *= 0.9 + 0.1 * Math.sin(u * 211 + phi * 13) * Math.sin(u * 97 - phi * 7);
+  // Throat pleats from chin to navel.
+  const pleats = smooth(0.47, 0.56, u) * (1 - smooth(0.93, 0.985, u)) * smooth(2.0, 2.35, phi);
+  const g = phi * 11, groove = 1 - smooth(0, 0.24, Math.abs(g - Math.floor(g) - 0.5) * 2);
+  tone *= 1 - 0.6 * groove * pleats;
+  // The gape, sweeping back and down from the tip of the rostrum.
+  const gape = 1.98 + (1.6 - 1.98) * smooth(0.775, 1, u);
+  tone *= 1 - 0.9 * (1 - smooth(0.012, 0.035, Math.abs(phi - gape))) * smooth(0.765, 0.785, u);
+  // The eye, just above the corner of the mouth.
+  tone *= 1 - 0.95 * (1 - smooth(0.045, 0.075, Math.hypot((u - 0.79) * WHALE_LENGTH, (phi - 1.74) * 0.8)));
+  // The blowhole, and ahead of it the three ridges that run to the tip of the
+  // rostrum (the mark of Bryde's and Rice's whales; other rorquals have one).
+  tone *= 1 - 0.85 * (1 - smooth(0.03, 0.07, Math.hypot((u - 0.787) * WHALE_LENGTH, phi * 1.6)));
+  return tone;
+}
+function ridgeOf(part: number, u: number, c: number, s: number) {
+  if (part > 0.5) return 0;
+  const phi = Math.abs(Math.atan2(s, c));
+  const head = smooth(0.8, 0.83, u) * (1 - smooth(0.975, 0.995, u));
+  return head * Math.max(1 - smooth(0.012, 0.045, phi), 1 - smooth(0.012, 0.045, Math.abs(phi - 0.36)));
+}
+
+export function whalePoints(count: number, random: () => number) {
+  const geometry = whaleGeometry();
+  const P = geometry.getAttribute('position').array as Float32Array;
+  const NR = geometry.getAttribute('normal').array as Float32Array;
+  const SP = geometry.getAttribute('aSpine').array as Float32Array;
+  const SK = geometry.getAttribute('aSkin').array as Float32Array;
+  const PT = geometry.getAttribute('aPart').array as Float32Array;
+  const index = geometry.getIndex()!.array;
+  const tris = index.length / 3, cdf = new Float64Array(tris);
+  let total = 0, skin = 0;
+  for (let t = 0; t < tris; t++) {
+    const a = index[3 * t] * 3, b = index[3 * t + 1] * 3, c = index[3 * t + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const area = 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    skin += area;
+    total += area * (PT[index[3 * t]] > 0.5 ? 1.7 : 1);
+    cdf[t] = total;
+  }
+  const body = new Float32Array(count * 4), normal = new Float32Array(count * 4), tone = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const r = random() * total;
+    let lo = 0, hi = tris - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cdf[mid] < r) lo = mid + 1; else hi = mid; }
+    const ia = index[3 * lo], ib = index[3 * lo + 1], ic = index[3 * lo + 2];
+    const r1 = Math.sqrt(random()), r2 = random();
+    const wa = 1 - r1, wb = r1 * (1 - r2), wc = r1 * r2;
+    const mix = (arr: Float32Array, stride: number, k: number) => arr[ia * stride + k] * wa + arr[ib * stride + k] * wb + arr[ic * stride + k] * wc;
+    let nx = mix(NR, 3, 0), ny = mix(NR, 3, 1), nz = mix(NR, 3, 2);
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    const part = PT[ia], u = mix(SP, 1, 0), c = mix(SK, 3, 1), s = mix(SK, 3, 2);
+    // The ridges stand a little proud of the head, so they show in profile too.
+    const lift = 0.03 * ridgeOf(part, u, c, s);
+    body[i * 4] = mix(P, 3, 0) + nx * lift;
+    body[i * 4 + 1] = mix(P, 3, 1) + ny * lift;
+    body[i * 4 + 2] = mix(P, 3, 2) + nz * lift;
+    body[i * 4 + 3] = u;
+    normal[i * 4] = nx; normal[i * 4 + 1] = ny; normal[i * 4 + 2] = nz; normal[i * 4 + 3] = part;
+    tone[i * 4] = Math.min(1, skinTone(part, u, c, s) + 0.25 * ridgeOf(part, u, c, s));
+    tone[i * 4 + 1] = random(); tone[i * 4 + 2] = random(); tone[i * 4 + 3] = random();
+  }
+  geometry.dispose();
+  const points = new THREE.BufferGeometry();
+  points.setAttribute('position', new THREE.BufferAttribute(new Uint8Array(count), 1));
+  points.setAttribute('aBody', new THREE.BufferAttribute(body, 4));
+  points.setAttribute('aNormal', new THREE.BufferAttribute(normal, 4));
+  points.setAttribute('aTone', new THREE.BufferAttribute(tone, 4));
+  points.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
+  // Its skin's area, so a point can be sized to the share of it each one covers.
+  points.userData.area = skin;
+  return points;
+}
+
+// Light from the sea becomes the whale and returns to it. Each point drifts
+// down the sunbeam from just under the surface to its place on the skin
+// (head first, each on its own beat), rides the body as it swims, and later
+// rises back up the beam (flukes first). In flight a point is a mote of the
+// light field; settled, it takes on the skin there, lit as the water lights
+// it, and covers a little of the water behind it, so the whale keeps its
+// weight against the bright surface while every point still reads as light.
 const whaleVertex = /* glsl */ `
+${NOISE}
+${WATER_UNIFORMS}
+// As in WATER (which also holds the fragment-only shafts).
+float causticAt(vec3 p){
+  vec2 s = p.xz + uLightUnder.xz * (-p.y / uLightUnder.y);
+  return min(texture2D(uCaustics, s / uCausticTile).r, 5.0);
+}
+vec3 waterFog(vec3 col, vec3 rd, float dist){
+  vec3 T = exp(-uWaterExt * dist);
+  return col * T + waterRadiance(rd) * (1.0 - T);
+}
+uniform float uTime;
 uniform float uSwim;
 uniform float uBeat;
 uniform float uLength;
 uniform float uTurn;         // curvature of its path toward its side
 uniform vec2 uFlip;          // lift of the right and left flippers
 uniform vec3 uFlipperRoot;
-attribute float aSpine;
-attribute vec3 aSkin;
-attribute float aPart;
-varying vec3 vWorld;
-varying vec3 vNormal;
-varying vec3 vSkin;
-varying float vPart;
-void main(){
-  vec3 pos = position;
-  vec3 nor = normal;
-  // Flippers steer, each turning about the body's long axis at its root.
-  if (aPart > 0.5 && aPart < 1.5){
+uniform float uForm;         // the light gathering into the whale, 0 to 1
+uniform float uLeave;        // ... and leaving it again
+uniform float uDot;          // a point's width on the skin, in world units: finer when more points are drawn
+uniform float uProj;         // CSS pixels per unit at unit distance (the view's height over 2 tan(fov/2))
+uniform float uPixelRatio;
+uniform float uMotion;
+uniform float uGlow;         // how much light the points give
+uniform float uCover;        // how much of the water behind them they cover
+attribute vec4 aBody;        // its place on the whale at rest (x from tail to head), and how far along (0 tail, 1 snout)
+attribute vec4 aNormal;      // the normal there, and the part: 0 body, 1 flipper, 2 dorsal fin, 3 flukes
+attribute vec4 aTone;        // how pale the skin is there, and three seeds
+varying vec4 vColor;         // premultiplied: the light it adds, and how much of the water behind it covers
+
+// The body at rest, bent by the swim: the same stroke, steering flippers and
+// flexing flukes that moved the whale when it was a mesh.
+vec3 swim(vec3 pos, vec3 nor, float u, float part, out vec3 n){
+  if (part > 0.5 && part < 1.5){
     float sideSign = sign(pos.z);
     vec3 pivot = vec3(uFlipperRoot.x, uFlipperRoot.y, sideSign * uFlipperRoot.z);
     float a = -sideSign * (sideSign > 0.0 ? uFlip.x : uFlip.y);
@@ -339,12 +460,11 @@ void main(){
     nor = vec3(nor.x, nor.y * c - nor.z * s, nor.y * s + nor.z * c);
   }
   // The flukes are flexible: their tips trail each stroke.
-  if (aPart > 2.5){
+  if (part > 2.5){
     float span = clamp(abs(pos.z) / 1.64, 0.0, 1.0);
     pos.y -= uBeat * 0.55 * span * span * cos(uSwim);
   }
   // The stroke: a wave running from head to flukes, growing toward the tail.
-  float u = aSpine;
   const float k = 3.4;
   float env = (1.0 - u) * (1.0 - u);
   float ph = uSwim + u * k;
@@ -355,77 +475,99 @@ void main(){
   vec3 o = pos - vec3(xs, 0.0, 0.0);
   float ca = cos(ang), sa = sin(ang);
   vec3 p = vec3(xs, dy, 0.0) + vec3(o.x * ca - o.y * sa, o.x * sa + o.y * ca, o.z);
-  vec3 n = vec3(nor.x * ca - nor.y * sa, nor.x * sa + nor.y * ca, nor.z);
-  // Through a turn the whole body follows the curve: head and flukes both
-  // swing toward its inside.
+  n = vec3(nor.x * ca - nor.y * sa, nor.x * sa + nor.y * ca, nor.z);
+  // Through a turn the whole body follows the curve.
   float sway = uTurn * xs;
   p.z += 0.5 * uTurn * xs * xs;
   n = normalize(vec3(n.x - n.z * sway, n.y, n.z + n.x * sway));
-  vec4 world = modelMatrix * vec4(p, 1.0);
-  vWorld = world.xyz;
-  vNormal = normalize(mat3(modelMatrix) * n);
-  vSkin = aSkin;
-  vPart = aPart;
-  gl_Position = projectionMatrix * viewMatrix * world;
+  return p;
+}
+
+void main(){
+  float u = aBody.w;
+  const float st = 1.6;
+  float arrive = smoothstep(0.0, 1.0, clamp(uForm * (1.0 + st) - clamp((1.0 - u) * 0.78 + aTone.y * 0.22, 0.0, 1.0) * st, 0.0, 1.0));
+  float depart = smoothstep(0.0, 1.0, clamp(uLeave * (1.0 + st) - clamp(u * 0.7 + aTone.z * 0.3, 0.0, 1.0) * st, 0.0, 1.0));
+  float here = arrive * (1.0 - depart);
+  if (here <= 0.001){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+  float part = aNormal.w;
+  vec3 n;
+  vec3 local = swim(aBody.xyz, aNormal.xyz, u, part, n);
+  vec3 T = (modelMatrix * vec4(local, 1.0)).xyz;
+  vec3 N = normalize(mat3(modelMatrix) * n);
+
+  // In flight: from just under the surface, up the beam the sunlight comes down.
+  vec3 L = uLightUnder;
+  vec3 e1 = normalize(cross(L, vec3(0.0, 0.0, 1.0)));
+  vec3 e2 = cross(L, e1);
+  vec3 S = T + L * max((-0.45 - T.y) / L.y, 0.0) + (e1 * (aTone.y - 0.5) + e2 * (aTone.z - 0.5)) * 9.0;
+  float travel = sin(3.14159 * here);
+  vec3 P = mix(S, T, here);
+  if (travel > 0.001) P += flow3(P * 0.09 + aTone.yzw * 6.0 + uTime * 0.06 * uMotion) * travel * 1.5;
+  float settle = smoothstep(0.6, 1.0, here);
+  // Settled, each point breathes a little on the skin.
+  P += N * 0.01 * sin(uTime * (1.1 + aTone.w) + aTone.y * 50.0) * uMotion * settle;
+
+  vec3 toCam = cameraPosition - P;
+  float dist = length(toCam);
+  vec3 V = toCam / dist;
+  float ndv = dot(N, V);
+  // Fins are thin: seen from either side. The far side of the body is hidden.
+  bool fin = part > 0.5;
+  vec3 Nf = fin && ndv < 0.0 ? -N : N;
+  float facing = fin ? 1.0 : smoothstep(-0.12, 0.28, ndv);
+
+  // The skin there, lit by the water: the sun's caustics from above, the
+  // glow of the water around it, a sheen, and a rim against the light.
+  float depthW = max(-T.y, 0.0);
+  vec3 sunAtt = exp(-uWaterExt * depthW / L.y);
+  float caust = mix(1.0, causticAt(T), 0.9);
+  float ndl = max(dot(Nf, L), 0.0);
+  vec3 col = aTone.x * (uWaterLight * sunAtt * ndl * caust + mix(uWaterDown, uWaterUp, Nf.y * 0.5 + 0.5) * 1.5);
+  float nv = abs(ndv);
+  vec3 R = reflect(-V, Nf);
+  col += waterRadiance(R) * (0.02 + 0.98 * pow(1.0 - nv, 5.0)) * 0.8;
+  col += uWaterLight * sunAtt * pow(max(dot(R, L), 0.0), 30.0) * 0.35 * caust;
+  col += uWaterUp * pow(1.0 - nv, 4.0) * max(dot(-V, L), 0.0) * 1.5;
+  vec3 skin = waterFog(col, -V, dist);
+  float cover = settle * facing * uCover;
+
+  // The light each point gives. Settled: a little everywhere, more where the
+  // sun and its caustics fall across the back, most along the silhouette, and
+  // the odd glint like the sun glitter it came from. In flight: a mote of the
+  // light field.
+  vec3 warm = vec3(1.0, 0.86, 0.64), cool = vec3(0.62, 0.95, 1.0);
+  float sun = ndl * caust * dot(sunAtt, vec3(0.25, 0.45, 0.3));
+  float rim = pow(1.0 - nv, 2.5);
+  float spark = pow(aTone.w, 12.0) * (0.55 + 0.45 * sin(uTime * (5.0 + 6.0 * aTone.y) * mix(0.3, 1.0, uMotion) + aTone.z * 60.0));
+  // (Paler skin gives more, so the pleats, the gape and the eye show.)
+  vec3 lightAt = warm * (sun * 0.55 + spark * caust * 0.9) + cool * (0.1 + 0.45 * rim) * (0.3 + 1.25 * aTone.x);
+  vec3 glow = lightAt * settle * facing + warm * travel * (0.45 + 1.6 * pow(aTone.w, 6.0));
+  // Just under the surface the light is still part of the sea's glitter.
+  glow *= smoothstep(-0.2, -1.6, P.y) * uGlow;
+  vColor = vec4(skin * cover + glow * exp(-uWaterExt * dist), cover);
+
+  vec4 mv = viewMatrix * vec4(P, 1.0);
+  gl_Position = projectionMatrix * mv;
+  float depth = max(-mv.z, 0.5);
+  // In flight the motes are finer, like the glitter they were.
+  // Sized on the skin, not the screen, so the whale is as covered on every
+  // screen and field of view; more points only make it finer.
+  gl_PointSize = clamp((0.8 + 0.5 * aTone.y) * mix(0.55, 1.0, settle) * uDot * uProj * uPixelRatio / depth, 0.0, 16.0 * uPixelRatio);
+  // A point smaller than a pixel dims instead of flickering.
+  vColor *= clamp(gl_PointSize, 0.0, 1.0);
 }
 `;
 
 const whaleFragment = /* glsl */ `
-${NOISE}
-${WATER}
-uniform float uLength;
-varying vec3 vWorld;
-varying vec3 vNormal;
-varying vec3 vSkin;
-varying float vPart;
+varying vec4 vColor;
 void main(){
-  vec3 N = normalize(vNormal);
-  if (!gl_FrontFacing) N = -N;
-  vec3 toCam = cameraPosition - vWorld;
-  float dist = length(toCam);
-  vec3 V = toCam / dist;
-  float u = vSkin.x, c = vSkin.y;
-  float phi = abs(atan(vSkin.z, vSkin.y)); // 0 along the back, pi along the belly
-  // Countershading: slate above, pale beneath, meeting along a soft wavering line
-  // that climbs onto the head, where the lower jaw is pale.
-  float line = -0.22 + 0.09 * snoise(vec3(u * 9.0, phi, 2.0)) + 0.18 * smoothstep(0.7, 0.92, u);
-  float pale = vPart > 0.5 ? step(c, 0.0) * 0.8 : smoothstep(line + 0.09, line - 0.09, c);
-  float mottle = snoise(vec3(u * 38.0, phi * 4.0, 1.0)) * 0.5 + snoise(vec3(u * 140.0, phi * 14.0, 4.0)) * 0.25;
-  vec3 slate = vec3(0.07, 0.08, 0.09) * (0.88 + 0.22 * mottle);
-  vec3 belly = vec3(0.42, 0.43, 0.44) * (0.92 + 0.12 * mottle);
-  vec3 albedo = mix(slate, belly, pale);
-  if (vPart < 0.5){
-    // Throat pleats from chin to navel.
-    float region = smoothstep(0.47, 0.56, u) * (1.0 - smoothstep(0.93, 0.985, u)) * smoothstep(2.0, 2.35, phi);
-    float g = phi * 11.0;
-    float groove = 1.0 - smoothstep(0.0, 0.18 + fwidth(g) * 1.5, abs(fract(g) - 0.5) * 2.0);
-    albedo *= 1.0 - 0.4 * groove * region;
-    N = normalize(N + vec3(0.0, 0.0, 0.0));
-    // The gape, sweeping back and down from the tip of the rostrum.
-    float gape = mix(1.98, 1.6, smoothstep(0.775, 1.0, u));
-    float mouth = (1.0 - smoothstep(0.012, 0.03, abs(phi - gape))) * smoothstep(0.765, 0.785, u);
-    albedo = mix(albedo, vec3(0.015), mouth * 0.9);
-    // The eye, just above the corner of the mouth.
-    vec2 eo = vec2((u - 0.79) * uLength, (phi - 1.74) * 0.8);
-    float eye = 1.0 - smoothstep(0.045, 0.07, length(eo));
-    albedo = mix(albedo, vec3(0.006), eye);
-  }
-  float depth = max(-vWorld.y, 0.0);
-  vec3 sunAtt = exp(-uWaterExt * depth / uLightUnder.y);
-  float caust = mix(1.0, causticAt(vWorld), 0.9);
-  float ndl = max(dot(N, uLightUnder), 0.0);
-  vec3 direct = uWaterLight * sunAtt * ndl * caust;
-  vec3 ambient = mix(uWaterDown, uWaterUp, N.y * 0.5 + 0.5) * 1.5;
-  vec3 col = albedo * (direct + ambient);
-  // Wet skin: a sheen of the water around it, a glint of the sun, and a rim of
-  // light around the silhouette when it passes in front of the sun.
-  float ndv = max(dot(N, V), 0.0);
-  float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-  vec3 R = reflect(-V, N);
-  col += waterRadiance(R) * fres * 0.8;
-  col += uWaterLight * sunAtt * pow(max(dot(R, uLightUnder), 0.0), 30.0) * 0.35 * caust;
-  col += uWaterUp * pow(1.0 - ndv, 4.0) * max(dot(-V, uLightUnder), 0.0) * 1.5;
-  gl_FragColor = vec4(min(waterFog(col, -V, dist), vec3(32.0)), 1.0);
+  vec2 c = gl_PointCoord - 0.5;
+  float d = dot(c, c) * 4.0;
+  if (d >= 1.0) discard;
+  float a = exp(-d * 3.2) - 0.04;
+  if (a <= 0.0) discard;
+  gl_FragColor = vColor * a;
 }
 `;
 
@@ -645,7 +787,7 @@ function beamTexture(random: () => number) {
 // ---------------------------------------------------------------- system
 export type Depths = ReturnType<typeof createDepths>;
 
-export function createDepths(options: { tier: 'ultra' | 'high' | 'mobile'; motion: number; time: { value: number }; random: () => number; floorGrid: THREE.BufferGeometry }) {
+export function createDepths(options: { tier: 'ultra' | 'high' | 'mobile'; motion: number; time: { value: number }; random: () => number; floorGrid: THREE.BufferGeometry; whaleCount: number }) {
   const mobile = options.tier === 'mobile';
   const res = 512, grid = mobile ? 128 : 168, tile = 26;
   const target = new THREE.WebGLRenderTarget(res, res, {
@@ -733,16 +875,22 @@ export function createDepths(options: { tier: 'ultra' | 'high' | 'mobile'; motio
   floor.frustumCulled = false;
   group.add(floor);
 
-  // The whale.
+  // The whale, in points of light. Premultiplied blending: each point adds
+  // its light and covers a little of what lies behind it.
   const whaleMaterial = new THREE.ShaderMaterial({
     vertexShader: whaleVertex, fragmentShader: whaleFragment, defines, toneMapped: false,
     uniforms: {
-      ...water, uSwim: { value: 0 }, uBeat: { value: 0.34 }, uLength: { value: WHALE_LENGTH },
+      ...water, uTime: options.time, uSwim: { value: 0 }, uBeat: { value: 0.34 }, uLength: { value: WHALE_LENGTH },
       uTurn: { value: 0 }, uFlip: { value: new THREE.Vector2() }, uFlipperRoot: { value: flipperRoot },
+      uForm: { value: 0 }, uLeave: { value: 0 }, uDot: { value: 0.08 }, uProj: { value: 480 }, uPixelRatio: { value: 1 }, uMotion: { value: options.motion },
+      uGlow: { value: 1 }, uCover: { value: 0.85 },
     },
+    transparent: true, depthWrite: false, depthTest: true,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   });
-  const whale = new THREE.Mesh(whaleGeometry(), whaleMaterial);
+  const whale = new THREE.Points(whalePoints(options.whaleCount, options.random), whaleMaterial);
   whale.frustumCulled = false;
+  whale.renderOrder = 6;
   group.add(whale);
 
   // The bait ball.
@@ -817,7 +965,7 @@ export function createDepths(options: { tier: 'ultra' | 'high' | 'mobile'; motio
     group, water, floor, whale, school, snow, bubbles, causticScene, causticCamera, target, blurScene, beamTarget,
     floorUniforms: floorMaterial.uniforms, whaleUniforms: whaleMaterial.uniforms, fishUniforms: fishMaterial.uniforms,
     snowUniforms: snowMaterial.uniforms, bubbleUniforms: bubbleMaterial.uniforms,
-    whaleLength: WHALE_LENGTH, fishCount, shaftSteps: defines.SHAFT_STEPS,
+    whaleLength: WHALE_LENGTH, whaleCount: options.whaleCount, fishCount, shaftSteps: defines.SHAFT_STEPS,
     renderCaustics,
     dispose: () => {
       target.dispose(); beamTarget.dispose(); beams.dispose(); plane.dispose(); causticMaterial.dispose(); blurMaterial.dispose(); blurQuad.geometry.dispose(); fishBase.dispose();

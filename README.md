@@ -20,8 +20,8 @@ Florida, drawn live on your device as you scroll. There's no video and nothing i
 1. **Signal.** A spiralling nebula of light.
 2. **Bearing.** The light finds its place in the Compass Loft star.
 3. **The Gulf.** A procedural sea at golden hour, and the light becomes sun glitter on the water.
-4. **Beneath.** A dive under the waves: caustics, shafts of light, a bait ball, and a Rice's whale
-   (the Gulf's only resident baleen whale) gliding overhead.
+4. **Beneath.** A dive under the waves: caustics, shafts of light, a bait ball, and the light
+   gathering into a Rice's whale (the Gulf's only resident baleen whale) that glides overhead.
 5. **True North.** The real night sky over Pensacola. Scroll, and five and a half hours of star
    trails wheel around the North Star.
 6. **Constellation.** The stars fall out of the sky onto the coast and become a map of Florida and
@@ -51,10 +51,16 @@ Florida, drawn live on your device as you scroll. There's no video and nothing i
   refracted onto a plane below it, and each triangle's change in area sets how bright its light lands
   (the method Evan Wallace used for WebGL Water), into a 512 × 512 buffer that the sand, the fish,
   the whale and the light shafts all read. The shafts are ray-marched through the water in their own
-  half-resolution pass, which reads the scene's depth. Add Snell's window, a schooling bait ball, and
-  a procedural whale that cruises the way large whales do, a few strong strokes then a long glide:
-  the scroll sets where it's headed, it gets there with real momentum, and it glides to a stop when
-  you do.
+  half-resolution pass, which reads the scene's depth. Add Snell's window and a schooling bait ball.
+- **The whale.** Drawn in points of light, a quarter as many as the light field, sampled over a
+  modelled Rice's whale: countershading, throat pleats, the gape and eye, and the three ridges ahead
+  of the blowhole that set the species apart from most rorquals. Each point is lit by the water
+  (caustics across the back, a rim along the silhouette, the odd glint) and covers a little of the
+  water behind it, so the body keeps its weight, and points are sized on the skin, so the whale looks
+  the same on every screen. As it swims into view, light drifts down the sunbeams and gathers into
+  it head first; before the ascent it rises back to the surface, flukes first. It cruises the way
+  large whales do, a few strong strokes then a long glide: the scroll sets where it's headed, it gets
+  there with real momentum, and it glides to a stop when you do.
 - **The map.** Florida and its neighbours from U.S. Census Bureau boundaries, generalized and smoothed,
   with dashed state lines. Lights are weighted by distance from Pensacola.
 - **The finish.** A tuned bloom (complete Gaussian kernels, and B-spline upsampling so the coarsest
